@@ -67,7 +67,7 @@ STATE_MAP = {
     "WV_LABOR":  "WV",
     "NCSL_LABOR": "NCSL",
     "NCSL_DC":   "NCSL",
-    "ABC":       "ABC",
+    "DOL_WHD":       "DOL",
 }
 
 # IDs where isLocal should be true
