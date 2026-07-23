@@ -14,6 +14,22 @@ Changes from v3.9:
 - WI_LEG removed. legis.wisconsin.gov blocks automated cloud access. WI_LABOR retained.
 - Total sources: 22 (16 active, 3 watch-list, 3 aggregate).
 - Print statement version corrected from v3.8 to v4.0.
+
+*** TEST ADDITION #2 — PENDING K. CORPUZ DECISION, NOT YET REFLECTED IN DOCS ***
+- CDIVE (Construction Dive) test from the prior run FAILED (403 Forbidden,
+  both header variants) and has been removed. Do not re-add without a new
+  discussion — same failure mode as ABC.
+- NLR (National Law Review, labor/employment category page) and JDSUPRA
+  (JD Supra prevailing-wages topic page) added below as a second round of
+  test entries. Rationale: both are SEO-driven legal content aggregators,
+  not subscriber trade press, so structurally less likely to block bots
+  than Construction Dive or ABC — but this is unverified until this test
+  run confirms it. This makes the code scan 24 sources; every count in
+  README / SOP / FAQ / Digest Instructions / Quick Reference still says 22
+  (16/3/3). Do not treat those documents as reconciled until both tests
+  pass and K. Corpuz confirms which (if either) should be kept permanently.
+  If a source fails, remove only that source's block below and this note
+  reference to it; if both fail, remove this entire test block.
 """
 
 import os
@@ -68,6 +84,8 @@ STATE_MAP = {
     "NCSL_LABOR": "NCSL",
     "NCSL_DC":   "NCSL",
     "DOL_WHD":       "DOL",
+    "NLR":       "NLR",
+    "JDSUPRA":   "JDSUPRA",
 }
 
 # IDs where isLocal should be true
@@ -102,9 +120,14 @@ AGGREGATE_SOURCES = [
     {"id": "NCSL_LABOR", "label": "NCSL — Labor and Employment",       "url": "https://www.ncsl.org/labor-and-employment",                        "watch_list": False},
     {"id": "NCSL_DC",    "label": "NCSL — In DC (Federal Legislation)","url": "https://www.ncsl.org/in-dc",                                       "watch_list": False},
     {"id": "DOL_WHD", "label": "DOL WHD — News Releases", "url": "https://www.dol.gov/newsroom/releases/whd", "watch_list": False},
+    # TEST #2 — pending K. Corpuz decision. Verifying whether these two legal
+    # content aggregators block automated/cloud fetch requests. If either
+    # repeatedly returns fetch_error in scan_logs, remove that entry.
+    {"id": "NLR", "label": "National Law Review — Labor & Employment", "url": "https://natlawreview.com/type-law/labor-employment", "watch_list": False},
+    {"id": "JDSUPRA", "label": "JD Supra — Prevailing Wages", "url": "https://www.jdsupra.com/topics/labor-law-violations/state-labor-laws/prevailing-wages/", "watch_list": False},
 ]
 
-ALL_SOURCES = JURISDICTIONS + WATCH_LIST + AGGREGATE_SOURCES  # 22 total (16 active + 3 watch-list + 3 aggregate)
+ALL_SOURCES = JURISDICTIONS + WATCH_LIST + AGGREGATE_SOURCES  # NOTE: now 24 total (16 active + 3 watch-list + 5 aggregate) with NLR + JDSUPRA test entries above — comment intentionally left showing the old 22 total until tests are confirmed and docs are reconciled.
 
 
 # ---------------------------------------------------------------------------
