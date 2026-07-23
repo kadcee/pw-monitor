@@ -14,16 +14,6 @@ Changes from v3.9:
 - WI_LEG removed. legis.wisconsin.gov blocks automated cloud access. WI_LABOR retained.
 - Total sources: 22 (16 active, 3 watch-list, 3 aggregate).
 - Print statement version corrected from v3.8 to v4.0.
-
-*** TEST ADDITION — PENDING K. CORPUZ DECISION, NOT YET REFLECTED IN DOCS ***
-- CDIVE (Construction Dive) added to AGGREGATE_SOURCES below as a manual
-  test to verify whether constructiondive.com blocks automated/cloud fetch
-  requests (the same failure mode that took out ABC). This makes the code
-  scan 23 sources, but every count above and in README / SOP / FAQ / Digest
-  Instructions / Quick Reference still says 22 (16/3/3). Do not treat those
-  documents as reconciled until this test passes and K. Corpuz confirms
-  Construction Dive should be kept permanently. If the test fails or she
-  decides against keeping it, remove the CDIVE block below and this note.
 """
 
 import os
@@ -78,7 +68,6 @@ STATE_MAP = {
     "NCSL_LABOR": "NCSL",
     "NCSL_DC":   "NCSL",
     "DOL_WHD":       "DOL",
-    "CDIVE":     "CDIVE",
 }
 
 # IDs where isLocal should be true
@@ -113,13 +102,9 @@ AGGREGATE_SOURCES = [
     {"id": "NCSL_LABOR", "label": "NCSL — Labor and Employment",       "url": "https://www.ncsl.org/labor-and-employment",                        "watch_list": False},
     {"id": "NCSL_DC",    "label": "NCSL — In DC (Federal Legislation)","url": "https://www.ncsl.org/in-dc",                                       "watch_list": False},
     {"id": "DOL_WHD", "label": "DOL WHD — News Releases", "url": "https://www.dol.gov/newsroom/releases/whd", "watch_list": False},
-    # TEST — pending K. Corpuz decision. Verifying whether constructiondive.com
-    # blocks automated/cloud fetch requests (same failure mode as ABC). If this
-    # source repeatedly returns fetch_error in scan_logs, remove this entry.
-    {"id": "CDIVE", "label": "Construction Dive — Labor", "url": "https://www.constructiondive.com/topic/labor/", "watch_list": False},
 ]
 
-ALL_SOURCES = JURISDICTIONS + WATCH_LIST + AGGREGATE_SOURCES  # NOTE: now 23 total (16 active + 3 watch-list + 4 aggregate) with CDIVE test entry above — comment intentionally left showing the old 22 total until the test is confirmed and docs are reconciled.
+ALL_SOURCES = JURISDICTIONS + WATCH_LIST + AGGREGATE_SOURCES  # 22 total (16 active + 3 watch-list + 3 aggregate)
 
 
 # ---------------------------------------------------------------------------
