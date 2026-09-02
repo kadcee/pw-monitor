@@ -421,7 +421,7 @@
       <div class="page-sub">Changes approved in the last 7 days. Sent every Monday before 9:00 AM.</div>
       <div style="display:flex;gap:8px;margin-bottom:1.25rem">
         <button class="btn btn-primary" onclick="sendDigestNow()">&#x2709; Send Digest Now</button>
-        <button class="btn" onclick="window.print()">&#x2193; Print / Export</button>
+        <button class="btn" onclick="printDigest()">&#x2193; Print / Export</button>
       </div>
       <div class="card">
         <div style="font-size:13px;font-weight:500;color:var(--text2);margin-bottom:0.875rem;padding-bottom:0.75rem;border-bottom:0.5px solid var(--border)">
@@ -1038,6 +1038,78 @@ function printArchive() {
 <div class="report-body">
   ${filtered.length === 0
     ? '<p style="color:#888;text-align:center;padding:40px">No records match the selected filters.</p>'
+    : itemsHtml}
+  <div class="report-footer">
+    Internal Use Only &nbsp;|&nbsp; PW Monitor &nbsp;|&nbsp; Approved changes represent the team's awareness of regulatory activity only. Contact Honeywell labor counsel for applicability determinations.
+  </div>
+</div>
+<div class="no-print" style="text-align:center;padding:16px">
+  <button onclick="window.print()" style="padding:10px 24px;font-size:14px;cursor:pointer;background:#2E4057;color:#fff;border:none;border-radius:6px">Print / Save as PDF</button>
+</div>
+</body>
+</html>`;
+
+  const win = window.open('', '_blank');
+  win.document.write(html);
+  win.document.close();
+}
+
+
+function printDigest() {
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - 7);
+  const cutoffStr = cutoff.toISOString().split('T')[0];
+  const approved = localChanges.filter(c => c.status === 'approved' && (c.reviewed || c.date || '') >= cutoffStr);
+
+  const today = new Date().toLocaleDateString('en-US', { year:'numeric', month:'long', day:'numeric' });
+
+  const impactColor = { High: '#a32d2d', Medium: '#854f0b', Low: '#3b6d11' };
+
+  const itemsHtml = approved.map((c, i) => `
+    <div style="border:1px solid #ddd;border-radius:6px;padding:14px 16px;margin-bottom:14px;page-break-inside:avoid">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+        <span style="background:#e8f0fe;color:#1a3a7c;font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px">${c.state}</span>
+        <span style="background:${c.impact==='High'?'#fcebeb':c.impact==='Medium'?'#faeeda':'#eaf3de'};color:${impactColor[c.impact]||'#555'};font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px">${c.impact}</span>
+        <span style="background:#f0f0f0;color:#555;font-size:11px;padding:2px 8px;border-radius:4px">${c.category||c.type||''}</span>
+        <span style="margin-left:auto;font-size:11px;color:#777">Effective: ${c.effectiveDate||'—'}</span>
+      </div>
+      <div style="font-size:13px;font-weight:600;margin-bottom:6px">${c.title}</div>
+      <div style="font-size:12px;color:#444;margin-bottom:6px;line-height:1.5">${c.summary}</div>
+      ${c.notes?`<div style="margin-top:8px;font-size:11px;color:#555;background:#f9f9f7;padding:6px 8px;border-radius:4px;border-left:3px solid #ccc">Team note: ${c.notes}</div>`:''}
+      ${c.source?`<div style="margin-top:8px;font-size:11px"><a href="${c.source}" target="_blank" style="color:#185fa5;text-decoration:underline">View source &#x2197;</a></div>`:''}
+    </div>`).join('');
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>PW Monitor — Weekly Digest</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #1a1a18; margin: 0; padding: 0; font-size: 13px; }
+  .report-header { padding: 24px 32px 16px; border-bottom: 2px solid #2E4057; margin-bottom: 20px; }
+  .report-title { font-size: 22px; font-weight: 700; color: #2E4057; margin-bottom: 4px; }
+  .report-meta { font-size: 12px; color: #666; display: flex; gap: 24px; flex-wrap: wrap; margin-top: 8px; }
+  .report-body { padding: 0 32px 32px; }
+  .report-footer { text-align: center; font-size: 10px; color: #999; margin-top: 24px; padding-top: 12px; border-top: 1px solid #eee; }
+  @media print {
+    @page { margin: 1.5cm; size: letter; }
+    body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .no-print { display: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="report-header">
+  <div class="report-title">&#x2696; PW Monitor — Weekly Digest</div>
+  <div class="report-meta">
+    <span><strong>Generated:</strong> ${today}</span>
+    <span><strong>Period:</strong> Last 7 days</span>
+    <span><strong>Records:</strong> ${approved.length}</span>
+  </div>
+</div>
+<div class="report-body">
+  ${approved.length === 0
+    ? '<p style="color:#888;text-align:center;padding:40px">No approved changes in the last 7 days.</p>'
     : itemsHtml}
   <div class="report-footer">
     Internal Use Only &nbsp;|&nbsp; PW Monitor &nbsp;|&nbsp; Approved changes represent the team's awareness of regulatory activity only. Contact Honeywell labor counsel for applicability determinations.
