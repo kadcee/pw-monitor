@@ -3,7 +3,7 @@ name: PW Monitor — Daily Scan
 on:
   schedule:
     # Runs every day at 6:00 AM UTC (adjust as needed)
-    - cron: "23 6 * * *"
+    - cron: "17 1 * * *"
   workflow_dispatch:
     # Also allows manual trigger from GitHub Actions tab
 
