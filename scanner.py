@@ -1,6 +1,12 @@
 """
 PW Monitor — Prevailing Wage Page Scanner
-Version 4.0 | June 2026
+Version 4.1 | December 2026
+
+Changes from v4.0:
+- JDSUPRA, NLR and DOL_WHD now track article links instead of page text.
+  Only links never seen before are flagged, one queue item per article.
+  Seen links are kept in Firebase under seen_links/ and never removed.
+  The first run records current links and flags nothing.
 
 Changes from v3.9:
 - VA, NC, AZ, GA removed from watch list. No credible prevailing wage
@@ -38,9 +44,11 @@ import difflib
 import datetime
 import json
 import time
+import re
 import urllib.request
 import urllib.error
 from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 
 # ---------------------------------------------------------------------------
@@ -130,6 +138,19 @@ AGGREGATE_SOURCES = [
 ALL_SOURCES = JURISDICTIONS + WATCH_LIST + AGGREGATE_SOURCES  # NOTE: now 24 total (16 active + 3 watch-list + 5 aggregate) with NLR + JDSUPRA test entries above — comment intentionally left showing the old 22 total until tests are confirmed and docs are reconciled.
 
 
+# List-style pages tracked by article link. Each rule picks the main article
+# list only, so menus, sidebars and rotating carousels are ignored.
+#   path:  what an article address looks like
+#   chain: ancestors of the link, outermost first, as (tag, class); None = any
+LINK_RULES = {
+    "JDSUPRA": {"path": r"^/legalnews/[^/]+/?$",
+                "chain": [(None, "m-article-list"), ("h2", None)]},
+    "NLR":     {"path": r"^/article/[^/]+/?$",
+                "chain": [("td", "views-field-title")]},
+    "DOL_WHD": {"path": r"^/newsroom/releases/[a-z]+/[a-z]+\d{8}(-\d+)?/?$",
+                "chain": [(None, "left-teaser-text")]},
+}
+
 # ---------------------------------------------------------------------------
 # HTML text extraction
 # ---------------------------------------------------------------------------
@@ -164,6 +185,63 @@ def extract_text(html: str) -> str:
     parser = TextExtractor()
     parser.feed(html)
     return parser.get_text()
+
+
+VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input",
+             "link", "meta", "source", "track", "wbr"}
+
+
+class LinkExtractor(HTMLParser):
+    def __init__(self, base_url: str, rule: dict):
+        super().__init__()
+        self.base_url = base_url
+        self.rule = rule
+        self.stack = []      # (tag, set of classes)
+        self.links = {}      # url -> title, in page order
+        self._url = None
+        self._text = []
+
+    def _in_list(self):
+        need = list(self.rule["chain"])
+        for tag, classes in self.stack:
+            if need and need[0][0] in (None, tag) and (need[0][1] is None or need[0][1] in classes):
+                need.pop(0)
+        return not need
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "a" and self._in_list():
+            full = urljoin(self.base_url, (attrs.get("href") or "").strip())
+            parts = urlsplit(full)
+            host = parts.netloc.lower().removeprefix("www.")
+            base_host = urlsplit(self.base_url).netloc.lower().removeprefix("www.")
+            if host == base_host and re.match(self.rule["path"], parts.path):
+                # Drop tracking tags so one article has one address
+                self._url = urlunsplit(("https", parts.netloc.lower(), parts.path.rstrip("/"), "", ""))
+                self._text = []
+        if tag not in VOID_TAGS:
+            self.stack.append((tag, set((attrs.get("class") or "").split())))
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._url:
+            title = " ".join(" ".join(self._text).split())
+            if title:
+                self.links.setdefault(self._url, title)
+            self._url = None
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                break
+
+    def handle_data(self, data):
+        if self._url:
+            self._text.append(data)
+
+
+def extract_links(html: str, base_url: str, rule: dict) -> dict:
+    parser = LinkExtractor(base_url, rule)
+    parser.feed(html)
+    return parser.links
 
 
 def fetch_page(url: str) -> str:
@@ -217,6 +295,15 @@ def fb_post(path: str, data):
     url     = f"{FIREBASE_URL}/{path}.json?auth={FIREBASE_SECRET}"
     payload = json.dumps(data).encode("utf-8")
     req     = urllib.request.Request(url, data=payload, method="POST",
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read())
+
+
+def fb_patch(path: str, data):
+    url     = f"{FIREBASE_URL}/{path}.json?auth={FIREBASE_SECRET}"
+    payload = json.dumps(data).encode("utf-8")
+    req     = urllib.request.Request(url, data=payload, method="PATCH",
                                      headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=10) as resp:
         return json.loads(resp.read())
@@ -329,6 +416,140 @@ def call_gemini(label: str, url: str, is_watch_list: bool, diff: str) -> dict:
     return None
 
 
+HEADLINE_PROMPT = """
+You are a compliance analyst specializing in US prevailing wage law.
+
+Below are NEW article headlines from {label}. Judge each one from its headline.
+Return a JSON array ONLY, one object per headline:
+[{{"n": headline number,
+  "verdict": "relevant" or "irrelevant" or "unsure",
+  "summary": "One sentence on what the article appears to cover. Do not invent details.",
+  "impact_level": "High" or "Medium" or "Low",
+  "category": one of ["Rate change", "Coverage expansion", "Coverage contraction", "New state adoption", "Policy guidance", "Apprenticeship / fringe benefit update", "Proposed legislation", "Administrative / technical update"]}}]
+
+relevant = prevailing wage, Davis-Bacon, Service Contract Act, public works wage
+rules, certified payroll, or apprenticeship rules on public works.
+irrelevant = clearly about something else.
+unsure = the headline could plausibly involve any of the above.
+
+Headlines:
+{headlines}
+"""
+
+
+def judge_headlines(label: str, titles: list) -> dict:
+    """Return {headline number: verdict dict}. Missing numbers go to the queue."""
+    prompt = HEADLINE_PROMPT.format(
+        label=label,
+        headlines="\n".join(f"{n}. {t}" for n, t in enumerate(titles, 1)))
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.1, "maxOutputTokens": 8000,
+                             "responseMimeType": "application/json"},
+    }
+    req = urllib.request.Request(
+        GEMINI_URL, data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"Content-Type": "application/json"})
+    for attempt in range(1, GEMINI_MAX_RETRIES + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                result = json.loads(resp.read())
+            raw = result["candidates"][0]["content"]["parts"][0]["text"]
+            return {int(v["n"]): v for v in json.loads(raw)}
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and attempt < GEMINI_MAX_RETRIES:
+                time.sleep(GEMINI_RETRY_DELAY)
+                continue
+            print(f"    Gemini HTTP error: {e.code} {e.reason}")
+            return {}
+        except Exception as e:
+            print(f"    Gemini error: {e}")
+            return {}
+    return {}
+
+
+def scan_link_source(source: dict, html: str, scan_date: str, gemini_call_count: list, result: dict) -> dict:
+    sid, url, label = source["id"], source["url"], source["label"]
+    links = extract_links(html, url, LINK_RULES[sid])
+
+    def item(title, summary, link, status, impact, category, notes):
+        return {
+            "state": STATE_MAP.get(sid, sid), "title": title, "category": category,
+            "impact": impact, "type": "Enacted", "summary": summary, "source": link,
+            "date": scan_date,
+            "effectiveDate": "Review required" if status == "pending" else "N/A",
+            "status": status, "reviewer": "" if status == "pending" else "auto_scanner",
+            "notes": notes, "reviewed": None if status == "pending" else scan_date,
+            "isLocal": False, "isFederal": False, "autoDetected": True,
+        }
+
+    if not links:
+        if not fb_get(f"meta/no_links/{sid}"):   # flag once, not every day
+            fb_post("changes", item(
+                f"{label} — No Article Links Found ({scan_date})",
+                "The page loaded but no article links were found. It may have been redesigned "
+                "or blocked. This source is NOT being monitored until scanner.py is fixed.",
+                url, "pending", "Medium", "Administrative / technical update",
+                "Auto-flagged by scanner. Flagged once until links are found again."))
+            fb_put(f"meta/no_links/{sid}", scan_date)
+        result["status"] = "fetch_error"
+        result["error"] = "no article links found"
+        return result
+    fb_put(f"meta/no_links/{sid}", None)
+
+    def key(link):
+        return compute_hash(link)[:32]
+
+    def record(link):
+        return {"url": link, "title": links[link], "first_seen": scan_date}
+
+    seen = fb_get(f"seen_links/{sid}")
+    if seen is None:
+        fb_put(f"seen_links/{sid}", {key(u): record(u) for u in links})
+        result["status"] = "baseline_stored"
+        return result
+
+    new = [u for u in links if key(u) not in seen]
+    if not new:
+        result["status"] = "no_change"
+        return result
+
+    if gemini_call_count[0] > 0:
+        time.sleep(GEMINI_DELAY_SECONDS)
+    gemini_call_count[0] += 1
+    verdicts = judge_headlines(label, [links[u] for u in new])
+
+    queued, skipped = 0, []
+    for n, link in enumerate(new, 1):
+        v = verdicts.get(n)
+        if v and v.get("verdict") == "irrelevant":
+            skipped.append(link)
+            continue
+        fb_post("changes", item(
+            f"{label} — {links[link]}",
+            (v or {}).get("summary") or "AI analysis unavailable. Open the article and review it.",
+            link, "pending", (v or {}).get("impact_level", "Medium"),
+            (v or {}).get("category", "Policy guidance"),
+            "New article. AI judged the headline only. Read the article before approving."
+            + ("" if v else " Gemini analysis failed.")))
+        fb_patch(f"seen_links/{sid}", {key(link): record(link)})
+        queued += 1
+
+    if skipped:
+        fb_post("changes", item(
+            f"{label} — {len(skipped)} Non-Relevant Article(s) {scan_date}",
+            "\n".join(f"- {links[u]} ({u})" for u in skipped),
+            url, "dismissed", "Low", "Administrative / technical update",
+            "Auto-dismissed by Gemini AI from headlines."))
+        fb_patch(f"seen_links/{sid}", {key(u): record(u) for u in skipped})
+
+    result["status"] = ("auto_dismissed" if not queued
+                        else "change_detected" if verdicts
+                        else "change_detected_gemini_failed")
+    result["diff_summary"] = f"{len(new)} new article(s), {queued} queued"
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Core scan logic
 # ---------------------------------------------------------------------------
@@ -371,6 +592,9 @@ def scan_source(source: dict, scan_date: str, gemini_call_count: list) -> dict:
         fb_post("changes", change_item)
         print(f"    -> fetch_error: pushed broken URL item to changes (queue)")
         return result
+
+    if sid in LINK_RULES:
+        return scan_link_source(source, html, scan_date, gemini_call_count, result)
 
     baseline = fb_get(f"baselines/{sid}") or {}
     old_hash = baseline.get("hash", "")
@@ -484,7 +708,7 @@ def main():
     log               = {"date": scan_date, "results": []}
     gemini_call_count = [0]
 
-    print(f"PW Monitor Scanner v4.0 — {scan_date}")
+    print(f"PW Monitor Scanner v4.1 — {scan_date}")
     print(f"Scanning {len(ALL_SOURCES)} sources...\n")
 
     for source in ALL_SOURCES:
