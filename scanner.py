@@ -1,6 +1,10 @@
 """
 PW Monitor — Prevailing Wage Page Scanner
-Version 4.1 | December 2026
+Version 4.2 | December 2026
+
+Changes from v4.1:
+- DOL_WHD now reads the Federal Register API (Wage and Hour Division
+  documents). The dol.gov news page returns 403 to the scanner.
 
 Changes from v4.0:
 - JDSUPRA, NLR and DOL_WHD now track article links instead of page text.
@@ -127,7 +131,7 @@ WATCH_LIST = [
 AGGREGATE_SOURCES = [
     {"id": "NCSL_LABOR", "label": "NCSL — Labor and Employment",       "url": "https://www.ncsl.org/labor-and-employment",                        "watch_list": False},
     {"id": "NCSL_DC",    "label": "NCSL — In DC (Federal Legislation)","url": "https://www.ncsl.org/in-dc",                                       "watch_list": False},
-    {"id": "DOL_WHD", "label": "DOL WHD — News Releases", "url": "https://www.dol.gov/newsroom/releases/whd", "watch_list": False},
+    {"id": "DOL_WHD", "label": "DOL WHD — Federal Register", "url": "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bagencies%5D%5B%5D=wage-and-hour-division&order=newest&per_page=50", "watch_list": False},
     # TEST #2 — pending K. Corpuz decision. Verifying whether these two legal
     # content aggregators block automated/cloud fetch requests. If either
     # repeatedly returns fetch_error in scan_logs, remove that entry.
@@ -147,8 +151,7 @@ LINK_RULES = {
                 "chain": [(None, "m-article-list"), ("h2", None)]},
     "NLR":     {"path": r"^/article/[^/]+/?$",
                 "chain": [("td", "views-field-title")]},
-    "DOL_WHD": {"path": r"^/newsroom/releases/[a-z]+/[a-z]+\d{8}(-\d+)?/?$",
-                "chain": [(None, "left-teaser-text")]},
+    "DOL_WHD": {"json": True},   # Federal Register API
 }
 
 # ---------------------------------------------------------------------------
@@ -239,6 +242,12 @@ class LinkExtractor(HTMLParser):
 
 
 def extract_links(html: str, base_url: str, rule: dict) -> dict:
+    if rule.get("json"):
+        try:
+            return {d["html_url"]: f"{d['type']}: {d['title']}"
+                    for d in json.loads(html)["results"]}
+        except (ValueError, KeyError, TypeError):
+            return {}   # unexpected reply: raises the "no links" alert
     parser = LinkExtractor(base_url, rule)
     parser.feed(html)
     return parser.links
@@ -708,7 +717,7 @@ def main():
     log               = {"date": scan_date, "results": []}
     gemini_call_count = [0]
 
-    print(f"PW Monitor Scanner v4.1 — {scan_date}")
+    print(f"PW Monitor Scanner v4.2 — {scan_date}")
     print(f"Scanning {len(ALL_SOURCES)} sources...\n")
 
     for source in ALL_SOURCES:
