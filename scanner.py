@@ -493,6 +493,13 @@ def scan_link_source(source: dict, html: str, scan_date: str, gemini_call_count:
         }
 
     if not links:
+        # Diagnostics: show what page the scanner actually received
+        title = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
+        print(f"    page length: {len(html)}")
+        print(f"    page title: {' '.join(title.group(1).split())[:150] if title else 'none'}")
+        print(f"    'm-article-list' found: {html.count('m-article-list')}")
+        print(f"    '/legalnews/' found: {html.count('/legalnews/')}")
+        print(f"    text start: {' '.join(extract_text(html).split())[:300]}")
         if not fb_get(f"meta/no_links/{sid}"):   # flag once, not every day
             fb_post("changes", item(
                 f"{label} — No Article Links Found ({scan_date})",
