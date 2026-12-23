@@ -1,6 +1,10 @@
 """
 PW Monitor — Prevailing Wage Page Scanner
-Version 4.2 | December 2026
+Version 4.3 | December 2026
+
+Changes from v4.2:
+- JDSUPRA removed. The site blocks the scanner. Do not re-add.
+  Total sources: 23.
 
 Changes from v4.1:
 - DOL_WHD now reads the Federal Register API (Wage and Hour Division
@@ -97,7 +101,6 @@ STATE_MAP = {
     "NCSL_DC":   "NCSL",
     "DOL_WHD":       "DOL",
     "NLR":       "NLR",
-    "JDSUPRA":   "JDSUPRA",
 }
 
 # IDs where isLocal should be true
@@ -136,10 +139,9 @@ AGGREGATE_SOURCES = [
     # content aggregators block automated/cloud fetch requests. If either
     # repeatedly returns fetch_error in scan_logs, remove that entry.
     {"id": "NLR", "label": "National Law Review — Labor & Employment", "url": "https://natlawreview.com/type-law/labor-employment", "watch_list": False},
-    {"id": "JDSUPRA", "label": "JD Supra — Prevailing Wages", "url": "https://www.jdsupra.com/topics/labor-law-violations/state-labor-laws/prevailing-wages/", "watch_list": False},
 ]
 
-ALL_SOURCES = JURISDICTIONS + WATCH_LIST + AGGREGATE_SOURCES  # NOTE: now 24 total (16 active + 3 watch-list + 5 aggregate) with NLR + JDSUPRA test entries above — comment intentionally left showing the old 22 total until tests are confirmed and docs are reconciled.
+ALL_SOURCES = JURISDICTIONS + WATCH_LIST + AGGREGATE_SOURCES  # 23 total: 16 active, 3 watch-list, 4 aggregate
 
 
 # List-style pages tracked by article link. Each rule picks the main article
@@ -147,8 +149,6 @@ ALL_SOURCES = JURISDICTIONS + WATCH_LIST + AGGREGATE_SOURCES  # NOTE: now 24 tot
 #   path:  what an article address looks like
 #   chain: ancestors of the link, outermost first, as (tag, class); None = any
 LINK_RULES = {
-    "JDSUPRA": {"path": r"^/legalnews/[^/]+/?$",
-                "chain": [(None, "m-article-list"), ("h2", None)]},
     "NLR":     {"path": r"^/article/[^/]+/?$",
                 "chain": [("td", "views-field-title")]},
     "DOL_WHD": {"json": True},   # Federal Register API
@@ -724,7 +724,7 @@ def main():
     log               = {"date": scan_date, "results": []}
     gemini_call_count = [0]
 
-    print(f"PW Monitor Scanner v4.2 — {scan_date}")
+    print(f"PW Monitor Scanner v4.3 — {scan_date}")
     print(f"Scanning {len(ALL_SOURCES)} sources...\n")
 
     for source in ALL_SOURCES:
